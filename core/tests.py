@@ -7,6 +7,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.contrib.auth.tokens import default_token_generator
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.core.cache import cache
 from django.core.management import call_command
@@ -455,3 +456,29 @@ class BackendTests(TestCase):
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
         record = logging.LogRecord("django.request", logging.ERROR, "", 1, path, (), None)
         self.assertNotIn("private-verification-token", JsonFormatter().format(record))
+
+    def test_revoke_sessions_preserves_users_and_records(self):
+        raw, _ = AccessToken.issue(self.user)
+        record = Record.objects.create(owner=self.user, title="Recovery")
+        self.client.force_login(self.user)
+        self.assertTrue(Session.objects.exists())
+        call_command("revoke_sessions", stdout=StringIO())
+        self.assertFalse(Session.objects.exists())
+        self.assertFalse(AccessToken.objects.exists())
+        self.assertTrue(Record.objects.filter(pk=record.pk).exists())
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {raw}")
+        self.assertEqual(self.client.get("/api/v1/auth/me/").status_code, 401)
+
+    @override_settings(ALLOW_REGISTRATION=True)
+    def test_registration_survives_email_outage(self):
+        with patch("core.views.verification_email", side_effect=OSError("SMTP unavailable")):
+            response = self.post(
+                "register",
+                {"username": "pending", "email": "pending@example.com", "password": PASSWORD},
+            )
+        self.assertEqual(response.status_code, 202)
+        self.assertFalse(User.objects.get(username="pending").is_active)
+        response = self.post("resend-verification", {"email": "pending@example.com"})
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(len(mail.outbox), 1)
