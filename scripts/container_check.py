@@ -10,9 +10,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import django  # noqa: E402
 
 django.setup()
-from django.test import Client  # noqa: E402
-
 from django.contrib.sessions.models import Session  # noqa: E402
+from django.test import Client  # noqa: E402
 
 from core.models import AccessToken, Record, User  # noqa: E402
 
