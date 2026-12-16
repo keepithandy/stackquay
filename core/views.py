@@ -1,4 +1,5 @@
 import logging
+import smtplib
 
 from django.conf import settings
 from django.contrib.auth import authenticate
@@ -61,6 +62,13 @@ def verification_email(user):
     )
 
 
+def send_verification_safely(user):
+    try:
+        verification_email(user)
+    except (OSError, smtplib.SMTPException):
+        logger.warning("verification_delivery_failed")
+
+
 class PublicAuthView(generics.GenericAPIView):
     permission_classes = [AllowAny]
     authentication_classes = []
@@ -87,9 +95,10 @@ class RegisterView(PublicAuthView):
             try:
                 with transaction.atomic():
                     user = User.objects.create_user(**data, is_active=False, email_verified=False)
-                    verification_email(user)
             except IntegrityError:
                 pass  # A concurrent registration won; do not reveal account existence.
+            else:
+                send_verification_safely(user)
         return Response({"detail": GENERIC_EMAIL}, status=status.HTTP_202_ACCEPTED)
 
 
@@ -106,7 +115,7 @@ class ResendVerificationView(PublicAuthView):
             email__iexact=serializer.validated_data["email"], is_active=False, email_verified=False
         ).first()
         if user:
-            verification_email(user)
+            send_verification_safely(user)
         return Response({"detail": GENERIC_EMAIL}, status=202)
 
 
@@ -166,6 +175,7 @@ class LoginView(PublicAuthView):
         serializer.is_valid(raise_exception=True)
         user = authenticate(request, **serializer.validated_data)
         if user is None:
+            logger.info("login_failed")
             raise AuthenticationFailed("Invalid credentials or inactive account.")
         with transaction.atomic():
             # Serialize issuance against password changes, resets and deactivation.
@@ -181,6 +191,7 @@ class LoginView(PublicAuthView):
             )
             AccessToken.objects.filter(user=user).exclude(pk__in=keep).delete()
             raw, token = AccessToken.issue(user)
+        logger.info("login_succeeded")
         return Response(
             {"token": raw, "expires_at": token.expires_at, "user": UserSerializer(user).data}
         )
@@ -192,6 +203,7 @@ class LogoutView(generics.GenericAPIView):
     @extend_schema(request=None, responses={204: None})
     def post(self, request):
         request.auth.delete()
+        logger.info("logout_succeeded")
         return Response(status=204)
 
 
@@ -233,13 +245,16 @@ class PasswordResetView(PublicAuthView):
         from urllib.parse import urlparse
 
         origin = urlparse(settings.PUBLIC_BASE_URL)
-        form.save(
-            use_https=origin.scheme == "https",
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            domain_override=origin.netloc,
-            email_template_name="accounts/reset_email.txt",
-            subject_template_name="accounts/reset_subject.txt",
-        )
+        try:
+            form.save(
+                use_https=origin.scheme == "https",
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                domain_override=origin.netloc,
+                email_template_name="accounts/reset_email.txt",
+                subject_template_name="accounts/reset_subject.txt",
+            )
+        except (OSError, smtplib.SMTPException):
+            logger.warning("password_reset_delivery_failed")
         return Response({"detail": GENERIC_EMAIL}, status=202)
 
 

@@ -105,8 +105,9 @@ def main():
                 stdin=file,
             )
         run("run", "--rm", "web", "python", "manage.py", "migrate", "--noinput")
+        run("run", "--rm", "web", "python", "manage.py", "revoke_sessions")
         run("up", "-d", "--wait", "--wait-timeout", "180")
-        print("Database restored and health checks passed.")
+        print("Database restored, persisted sessions revoked, and health checks passed.")
     elif args.command == "prune":
         for command in ("prune_tokens", "clearsessions"):
             run("exec", "-T", "web", "python", "manage.py", command)

@@ -10,9 +10,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import django  # noqa: E402
 
 django.setup()
+from django.contrib.sessions.models import Session  # noqa: E402
 from django.test import Client  # noqa: E402
 
-from core.models import Record, User  # noqa: E402
+from core.models import AccessToken, Record, User  # noqa: E402
 
 
 def main():
@@ -20,7 +21,9 @@ def main():
         assert Record.objects.filter(
             title="Backup round trip", owner__username="container-test"
         ).exists()
-        print("PASS: backup retained the user and private record.")
+        assert not AccessToken.objects.exists()
+        assert not Session.objects.exists()
+        print("PASS: backup retained private data and revoked restored sessions.")
         return
     password = secrets.token_urlsafe(32)
     User.objects.create_user("container-test", "container@example.test", password)
@@ -45,6 +48,8 @@ def main():
     )
     assert response.status_code == 201
     assert response["Cache-Control"] == "no-store"
+    client.force_login(User.objects.get(username="container-test"))
+    assert Session.objects.exists()
     response = client.get("/admin/login/", secure=True)
     assert response.status_code == 200
     assert response.cookies["csrftoken"]["secure"]

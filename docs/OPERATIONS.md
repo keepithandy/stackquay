@@ -39,7 +39,7 @@ python3 scripts/ops.py restore backups/stackquay-YOUR_TIMESTAMP.dump \
 python3 scripts/smoke.py https://api.your-domain.com
 ```
 
-The helper verifies that PostgreSQL can read the dump's archive index, stops web/proxy traffic, restores in a single transaction, reapplies current migrations, and waits for service health. A failed restore leaves traffic stopped so you can investigate. Use matching application and database major versions for a recovery drill. Restoring an older backup discards changes made after it.
+The helper verifies that PostgreSQL can read the dump's archive index, stops web/proxy traffic, restores in a single transaction, reapplies current migrations, revokes all restored API tokens and browser sessions, and waits for service health. All users must log in again. Restoring older user/password/verification state is still possible; review affected accounts and rotate the secret key if old signed links must be invalidated. A failed restore leaves traffic stopped so you can investigate. Use matching application and database major versions for a recovery drill. Restoring an older backup discards changes made after it.
 
 CI creates a real user and record, backs up the database, restores it, and confirms those rows survive. Perform your own off-server drill; CI cannot validate your backup storage or retention.
 
