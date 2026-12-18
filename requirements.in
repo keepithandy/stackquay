@@ -5,4 +5,4 @@ django-cors-headers>=4.9,<5
 psycopg[binary]>=3.3.6,<3.4
 gunicorn>=26.2,<27
 whitenoise>=6.12,<7
-redis>=8.1,<9
+redis>=8.2.1,<9
